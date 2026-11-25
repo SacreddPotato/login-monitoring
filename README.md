@@ -73,5 +73,13 @@ npm start          # http://localhost:3000
 
 | Request            | What it does |
 |--------------------|--------------|
-| `POST /api/login`  | Body `{ "username": "...", "password": "..." }`. Returns `{ "username": "..." }` when the credentials match, 401 when they don't. |
+| `POST /api/login`  | Body `{ "username": "...", "password": "..." }`. Returns `{ "username": "..." }` when the credentials match, 401 when they don't, 429 while the username is blocked. |
 | `GET /api/health`  | 200 when MongoDB answers a ping, 503 when it doesn't. |
+
+## Flagging repeated failures
+
+Each failed login is saved in the `loginattempts` collection, which MongoDB empties of
+entries older than 15 minutes. When a username reaches 5 failures in that window, the
+server saves a document in `flags`, logs a `FLAGGED` line and blocks that username for
+15 minutes (logins return 429, even with the right password). A successful login clears
+that username's failures. Flags are kept as history; delete a user's flag to unblock them early.

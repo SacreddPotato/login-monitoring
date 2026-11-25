@@ -4,10 +4,14 @@ import express from 'express';
 import mongoose from 'mongoose';
 import morgan from 'morgan';
 import { connectWithRetry, isConnected } from './db.js';
+import { Flag } from './models/Flag.js';
+import { LoginAttempt } from './models/LoginAttempt.js';
 import { User } from './models/User.js';
 
 const PORT = process.env.PORT || 3000;
 const CLIENT_DIST = fileURLToPath(new URL('../../client/dist', import.meta.url));
+const MAX_FAILED_ATTEMPTS = 5;
+const BLOCK_MINUTES = 15;
 
 connectWithRetry();
 
@@ -36,11 +40,32 @@ app.post('/api/login', requireDb, async (req, res) => {
     return res.status(400).json({ error: 'Username and password are required' });
   }
 
-  const user = await User.findOne({ username });
-  if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
-    return res.status(401).json({ error: 'Invalid username or password' });
+  if (await Flag.exists({ username, blockedUntil: { $gt: new Date() } })) {
+    return res.status(429).json({ error: 'Too many failed attempts, try again later' });
   }
 
+  const user = await User.findOne({ username });
+  if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+    await LoginAttempt.create({ username, ip: req.ip });
+    const failures = await LoginAttempt.countDocuments({ username });
+    
+    if (failures < MAX_FAILED_ATTEMPTS) {
+      return res.status(401).json({ error: 'Invalid username or password' });
+    }
+
+    await Flag.create({
+      username,
+      ip: req.ip,
+      failures,
+      blockedUntil: new Date(Date.now() + BLOCK_MINUTES * 60 * 1000),
+    });
+
+    await LoginAttempt.deleteMany({ username });
+    console.warn(`FLAGGED ${JSON.stringify(username)} after ${failures} failed logins from ${req.ip}`);
+    return res.status(429).json({ error: 'Too many failed attempts, try again later' });
+  }
+
+  await LoginAttempt.deleteMany({ username });
   res.json({ username: user.username });
 });
 
