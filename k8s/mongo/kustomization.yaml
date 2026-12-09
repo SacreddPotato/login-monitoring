@@ -13,5 +13,6 @@ configMapGenerator:
   - name: mongo-init
     files:
       - create-app-user.js
+      - seed-users.js
 generatorOptions:
   disableNameSuffixHash: true

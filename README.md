@@ -79,8 +79,9 @@ replicas behind a Service, with MongoDB configured on its own:
 ```
 k8s/
   kustomization.yaml   deploys both parts into the login-monitoring namespace
-  mongo/               StatefulSet with a 1Gi volume, headless Service, Secret, a first-start
-                       script that creates the app's database user, NetworkPolicy
+  mongo/               StatefulSet with a 1Gi volume, headless Service, Secret, first-start
+                       scripts that create the app's database user, an admin and 20 mock
+                       users, NetworkPolicy
   app/                 Deployment (3 replicas), LoadBalancer Service, PodDisruptionBudget
 ```
 
@@ -108,13 +109,7 @@ With minikube running:
    kubectl -n login-monitoring rollout status deployment/login-monitoring
    ```
 
-4. Create a user. As with `npm run seed`, a name containing `admin` gets the admin role:
-
-   ```
-   kubectl -n login-monitoring exec deploy/login-monitoring -- node src/seed.js <username> <password>
-   ```
-
-5. Open the app. With the Docker driver on Windows, keep this terminal open while you use it:
+4. Open the app. With the Docker driver on Windows, keep this terminal open while you use it:
 
    ```
    minikube service login-monitoring -n login-monitoring
@@ -122,14 +117,28 @@ With minikube running:
 
    Or run `minikube tunnel` in another terminal, and the Service gets an external IP.
 
+5. Log in. On its first start, MongoDB creates an admin, `admin` with password `admin`, and
+   20 mock users whose password is `password`: `alice`, `bob`, `carol`, `dave`, `erin`,
+   `frank`, `grace`, `heidi`, `ivan`, `judy`, `mallory`, `niaj`, `olivia`, `peggy`, `rupert`,
+   `sybil`, `trent`, `victor`, `walter` and `wendy`.
+
+   To add a user or change a password, run the seed script in one of the app's pods. As with
+   `npm run seed`, a name containing `admin` gets the admin role. Change the admin's password
+   before anyone else can reach the app:
+
+   ```
+   kubectl -n login-monitoring exec deploy/login-monitoring -- node src/seed.js <username> <password>
+   ```
+
 How it behaves:
 
 - A pod gets traffic only once its `/api/health` reaches MongoDB. While MongoDB is down,
   logins fail; after about 30 seconds the pods leave the Service, and they rejoin once
   MongoDB is back. They are not restarted.
-- MongoDB creates its users on first start only, when its volume is empty. Editing
-  `credentials.env` afterwards changes no user: to start over, delete everything and
-  deploy again.
+- MongoDB runs its first-start scripts only when its volume is empty: they create its
+  database users, the admin and the mock users. Editing `credentials.env` or
+  `seed-users.js` afterwards changes no user: to start over, delete everything and deploy
+  again.
 - The app logs in to MongoDB as its own user, which can only read and write the
   `login-monitoring` database. The NetworkPolicy lets only the app's pods connect to
   MongoDB; it needs a network plugin that enforces policies, such as kindnet, minikube's
