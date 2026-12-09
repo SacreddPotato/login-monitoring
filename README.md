@@ -81,5 +81,7 @@ npm start          # http://localhost:3000
 Each failed login is saved in the `loginattempts` collection, which MongoDB empties of
 entries older than 15 minutes. When a username reaches 5 failures in that window, the
 server saves a document in `flags`, logs a `FLAGGED` line and blocks that username for
-15 minutes (logins return 429, even with the right password). A successful login clears
-that username's failures. Flags are kept as history; delete a user's flag to unblock them early.
+15 minutes (logins return 429, even with the right password). Flagging keeps the login
+attempt records; failures after the most recent flag start the next counting window.
+Successful logins do not clear recorded attempts; the records expire after 15 minutes.
+Flags are kept as history; delete a user's flag to unblock them early.

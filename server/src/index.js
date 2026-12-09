@@ -35,7 +35,7 @@ app.get('/api/health', async (req, res) => {
 });
 
 app.post('/api/login', requireDb, async (req, res) => {
-  const { username, password } = req.body ?? {};
+  const { username, password, role } = req.body ?? {};
   if (!username || !password) {
     return res.status(400).json({ error: 'Username and password are required' });
   }
@@ -47,7 +47,10 @@ app.post('/api/login', requireDb, async (req, res) => {
   const user = await User.findOne({ username });
   if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
     await LoginAttempt.create({ username, ip: req.ip });
-    const failures = await LoginAttempt.countDocuments({ username });
+    const latestFlag = await Flag.findOne({ username }).sort({ createdAt: -1 });
+    const attemptFilter = { username };
+    if (latestFlag) attemptFilter.createdAt = { $gt: latestFlag.createdAt };
+    const failures = await LoginAttempt.countDocuments(attemptFilter);
     
     if (failures < MAX_FAILED_ATTEMPTS) {
       return res.status(401).json({ error: 'Invalid username or password' });
@@ -60,13 +63,21 @@ app.post('/api/login', requireDb, async (req, res) => {
       blockedUntil: new Date(Date.now() + BLOCK_MINUTES * 60 * 1000),
     });
 
-    await LoginAttempt.deleteMany({ username });
     console.warn(`FLAGGED ${JSON.stringify(username)} after ${failures} failed logins from ${req.ip}`);
     return res.status(429).json({ error: 'Too many failed attempts, try again later' });
   }
 
-  await LoginAttempt.deleteMany({ username });
-  res.json({ username: user.username });
+  res.json({ username: user.username, role: user.role });
+});
+
+app.get('/api/flags', requireDb, async (req, res) => {
+  const flags = await Flag.find().sort({ blockedUntil: -1 });
+  res.json(flags);
+});
+
+app.get('/api/login-attempts', requireDb, async (req, res) => {
+  const attempts = await LoginAttempt.find().sort({ createdAt: -1 });
+  res.json(attempts);
 });
 
 app.use(express.static(CLIENT_DIST));
