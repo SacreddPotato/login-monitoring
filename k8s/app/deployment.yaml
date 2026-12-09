@@ -1,0 +1,25 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: login-monitoring
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: login-monitoring
+  template:
+    metadata:
+      labels:
+        app: login-monitoring
+    spec:
+      containers:
+        - name: login-monitoring
+          image: login-monitoring:1.0.0
+          ports:
+            - containerPort: 3000
+          envFrom:
+            - secretRef:
+                name: mongo-credentials
+          env:
+            - name: MONGO_URI
+              value: mongodb://$(MONGO_APP_USERNAME):$(MONGO_APP_PASSWORD)@mongo:27017/login-monitoring

@@ -7,6 +7,7 @@ state of its own and takes all its settings from environment variables.
 ```
 client/   React + Vite, axios for API calls: a single login page
 server/   Express API with Mongoose models; also serves the built page from client/dist
+k8s/      Kubernetes configuration for minikube; Dockerfile builds the one image it runs
 ```
 
 ## Requirements
@@ -68,6 +69,92 @@ npm run build
 cd ../server
 npm start          # http://localhost:3000
 ```
+
+## Kubernetes (minikube)
+
+`Dockerfile` builds a single image: a first stage builds the React page, and the final stage
+copies it into the server, which serves the page and the API. `k8s/` runs that image as 3
+replicas behind a Service, with MongoDB configured on its own:
+
+```
+k8s/
+  app/     Deployment (3 replicas) and LoadBalancer Service
+  mongo/   Deployment, Service, NetworkPolicy, credentials.env.example for the Secret, and
+           init/ with the first-start scripts that create the app's database user, an admin
+           and 20 mock users
+```
+
+With minikube running:
+
+1. Build the image inside minikube:
+
+   ```
+   minikube image build -t login-monitoring:1.0.0 .
+   ```
+
+2. Create the MongoDB credentials file and set both passwords in it. Use letters and digits
+   only, because the app's password goes into a connection URL. git ignores this file.
+
+   ```
+   cp k8s/mongo/credentials.env.example k8s/mongo/credentials.env
+   ```
+
+3. Load the credentials into a Secret and the first-start scripts into a ConfigMap:
+
+   ```
+   kubectl create secret generic mongo-credentials --from-env-file=k8s/mongo/credentials.env
+   kubectl create configmap mongo-init --from-file=k8s/mongo/init
+   ```
+
+4. Deploy, then wait for the pods to start:
+
+   ```
+   kubectl apply -R -f k8s
+   kubectl rollout status deployment/mongo
+   kubectl rollout status deployment/login-monitoring
+   ```
+
+5. Open the app. With the Docker driver on Windows, keep this terminal open while you use it:
+
+   ```
+   minikube service login-monitoring
+   ```
+
+   Or run `minikube tunnel` in another terminal, and the Service gets an external IP.
+
+6. Log in. On its first start, MongoDB creates an admin, `admin` with password `admin`, and
+   20 mock users whose password is `password`: `alice`, `bob`, `carol`, `dave`, `erin`,
+   `frank`, `grace`, `heidi`, `ivan`, `judy`, `mallory`, `niaj`, `olivia`, `peggy`, `rupert`,
+   `sybil`, `trent`, `victor`, `walter` and `wendy`.
+
+   To add a user or change a password, run the seed script in one of the app's pods. As with
+   `npm run seed`, a name containing `admin` gets the admin role. Change the admin's password
+   before anyone else can reach the app:
+
+   ```
+   kubectl exec deploy/login-monitoring -- node src/seed.js <username> <password>
+   ```
+
+How it behaves:
+
+- Everything goes into your current namespace, `default` unless you changed it.
+- The app connects to MongoDB a few seconds after both start, and reconnects by itself if
+  MongoDB restarts. Until it is connected, logins fail.
+- MongoDB keeps its data in `/data/login-monitoring` on the minikube node, so the data
+  survives pod restarts and redeploys until `minikube delete`. MongoDB runs the first-start
+  scripts only while that folder is empty.
+- The Secret and the ConfigMap are copies: editing `credentials.env` or the scripts later
+  changes nothing. To start over, delete everything, the data included:
+  `kubectl delete -R -f k8s`, `kubectl delete secret/mongo-credentials configmap/mongo-init`
+  and `minikube ssh -- sudo rm -rf /data/login-monitoring`. Then deploy again from step 3.
+- The app logs in to MongoDB as its own user, which can only read and write the
+  `login-monitoring` database. The NetworkPolicy lets only the app's pods connect to
+  MongoDB; it needs a network plugin that enforces policies, such as kindnet, minikube's
+  default with containerd.
+- Each pod logs separately: `kubectl logs -l app=login-monitoring --prefix --tail=-1` shows
+  the logs of all three; search it for `FLAGGED`.
+- To ship a new build, build it with a new tag, set that tag in `k8s/app/deployment.yaml`
+  and run `kubectl apply -R -f k8s` again. Pods are replaced one at a time.
 
 ## API
 
