@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: login-monitoring
+resources:
+  - statefulset.yaml
+  - service.yaml
+  - networkpolicy.yaml
+secretGenerator:
+  - name: mongo-credentials
+    envs:
+      - credentials.env
+configMapGenerator:
+  - name: mongo-init
+    files:
+      - create-app-user.js
+generatorOptions:
+  disableNameSuffixHash: true
