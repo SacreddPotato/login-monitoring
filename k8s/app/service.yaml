@@ -2,14 +2,10 @@ apiVersion: v1
 kind: Service
 metadata:
   name: login-monitoring
-  labels:
-    app.kubernetes.io/name: login-monitoring
 spec:
   type: LoadBalancer
-  externalTrafficPolicy: Local
   selector:
-    app.kubernetes.io/name: login-monitoring
+    app: login-monitoring
   ports:
-    - name: http
-      port: 80
-      targetPort: http
+    - port: 80
+      targetPort: 3000

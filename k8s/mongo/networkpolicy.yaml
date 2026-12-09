@@ -2,19 +2,12 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: mongo
-  labels:
-    app.kubernetes.io/name: mongo
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: mongo
-  policyTypes:
-    - Ingress
+      app: mongo
   ingress:
     - from:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: login-monitoring
-      ports:
-        - protocol: TCP
-          port: 27017
+              app: login-monitoring

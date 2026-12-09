@@ -78,11 +78,10 @@ replicas behind a Service, with MongoDB configured on its own:
 
 ```
 k8s/
-  kustomization.yaml   deploys both parts into the login-monitoring namespace
-  mongo/               StatefulSet with a 1Gi volume, headless Service, Secret, first-start
-                       scripts that create the app's database user, an admin and 20 mock
-                       users, NetworkPolicy
-  app/                 Deployment (3 replicas), LoadBalancer Service, PodDisruptionBudget
+  app/     Deployment (3 replicas) and LoadBalancer Service
+  mongo/   Deployment, Service, NetworkPolicy, credentials.env.example for the Secret, and
+           init/ with the first-start scripts that create the app's database user, an admin
+           and 20 mock users
 ```
 
 With minikube running:
@@ -93,31 +92,37 @@ With minikube running:
    minikube image build -t login-monitoring:1.0.0 .
    ```
 
-2. Create the MongoDB credentials file, then set both passwords in it before you deploy.
-   Use letters and digits only, because the app's password goes into a connection URL.
-   git ignores this file.
+2. Create the MongoDB credentials file and set both passwords in it. Use letters and digits
+   only, because the app's password goes into a connection URL. git ignores this file.
 
    ```
    cp k8s/mongo/credentials.env.example k8s/mongo/credentials.env
    ```
 
-3. Deploy, then wait for MongoDB and the app:
+3. Load the credentials into a Secret and the first-start scripts into a ConfigMap:
 
    ```
-   kubectl apply -k k8s
-   kubectl -n login-monitoring rollout status statefulset/mongo
-   kubectl -n login-monitoring rollout status deployment/login-monitoring
+   kubectl create secret generic mongo-credentials --from-env-file=k8s/mongo/credentials.env
+   kubectl create configmap mongo-init --from-file=k8s/mongo/init
    ```
 
-4. Open the app. With the Docker driver on Windows, keep this terminal open while you use it:
+4. Deploy, then wait for the pods to start:
 
    ```
-   minikube service login-monitoring -n login-monitoring
+   kubectl apply -R -f k8s
+   kubectl rollout status deployment/mongo
+   kubectl rollout status deployment/login-monitoring
+   ```
+
+5. Open the app. With the Docker driver on Windows, keep this terminal open while you use it:
+
+   ```
+   minikube service login-monitoring
    ```
 
    Or run `minikube tunnel` in another terminal, and the Service gets an external IP.
 
-5. Log in. On its first start, MongoDB creates an admin, `admin` with password `admin`, and
+6. Log in. On its first start, MongoDB creates an admin, `admin` with password `admin`, and
    20 mock users whose password is `password`: `alice`, `bob`, `carol`, `dave`, `erin`,
    `frank`, `grace`, `heidi`, `ivan`, `judy`, `mallory`, `niaj`, `olivia`, `peggy`, `rupert`,
    `sybil`, `trent`, `victor`, `walter` and `wendy`.
@@ -127,29 +132,29 @@ With minikube running:
    before anyone else can reach the app:
 
    ```
-   kubectl -n login-monitoring exec deploy/login-monitoring -- node src/seed.js <username> <password>
+   kubectl exec deploy/login-monitoring -- node src/seed.js <username> <password>
    ```
 
 How it behaves:
 
-- A pod gets traffic only once its `/api/health` reaches MongoDB. While MongoDB is down,
-  logins fail; after about 30 seconds the pods leave the Service, and they rejoin once
-  MongoDB is back. They are not restarted.
-- MongoDB runs its first-start scripts only when its volume is empty: they create its
-  database users, the admin and the mock users. Editing `credentials.env` or
-  `seed-users.js` afterwards changes no user: to start over, delete everything and deploy
-  again.
+- Everything goes into your current namespace, `default` unless you changed it.
+- The app connects to MongoDB a few seconds after both start, and reconnects by itself if
+  MongoDB restarts. Until it is connected, logins fail.
+- MongoDB keeps its data in `/data/login-monitoring` on the minikube node, so the data
+  survives pod restarts and redeploys until `minikube delete`. MongoDB runs the first-start
+  scripts only while that folder is empty.
+- The Secret and the ConfigMap are copies: editing `credentials.env` or the scripts later
+  changes nothing. To start over, delete everything, the data included:
+  `kubectl delete -R -f k8s`, `kubectl delete secret/mongo-credentials configmap/mongo-init`
+  and `minikube ssh -- sudo rm -rf /data/login-monitoring`. Then deploy again from step 3.
 - The app logs in to MongoDB as its own user, which can only read and write the
   `login-monitoring` database. The NetworkPolicy lets only the app's pods connect to
   MongoDB; it needs a network plugin that enforces policies, such as kindnet, minikube's
   default with containerd.
-- The namespace enforces the `restricted` Pod Security level, so any pod you add there must
-  run as a non-root user.
-- Each pod logs separately: `kubectl -n login-monitoring logs -l app.kubernetes.io/name=login-monitoring --prefix --tail=-1`
-  shows the logs of all three; search it for `FLAGGED`.
+- Each pod logs separately: `kubectl logs -l app=login-monitoring --prefix --tail=-1` shows
+  the logs of all three; search it for `FLAGGED`.
 - To ship a new build, build it with a new tag, set that tag in `k8s/app/deployment.yaml`
-  and run `kubectl apply -k k8s` again. Pods are replaced one at a time.
-- `kubectl delete -k k8s` deletes everything, MongoDB's data included.
+  and run `kubectl apply -R -f k8s` again. Pods are replaced one at a time.
 
 ## API
 
