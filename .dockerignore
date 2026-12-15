@@ -3,8 +3,9 @@
 **/node_modules
 **/dist
 **/.env
-Dockerfile
 docker-compose.yml
 compose.yaml
 .dockerignore
 README.md
+docs
+k8s
