@@ -70,6 +70,32 @@ cd ../server
 npm start          # http://localhost:3000
 ```
 
+## Run with Docker Compose
+
+With Docker running, start the app and MongoDB from the repository root:
+
+```
+docker compose up --build -d
+```
+
+Once the services are healthy, open <http://localhost:3000>. The app serves both
+the React page and the API. To create a login, run this once, replacing the
+arguments with your username and password:
+
+```
+docker compose exec app node src/seed.js <username> <password>
+```
+
+View service status and app logs with `docker compose ps` and
+`docker compose logs -f app`. Stop the services with:
+
+```
+docker compose down
+```
+
+MongoDB data is kept in the `mongo_data` Docker volume when you stop the
+services. To also delete that data, use `docker compose down -v`.
+
 ## Kubernetes (minikube)
 
 `Dockerfile` builds a single image: a first stage builds the React page, and the final stage

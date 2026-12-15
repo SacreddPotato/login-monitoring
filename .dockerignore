@@ -1,8 +1,11 @@
+.git
+.claude
 **/node_modules
 **/dist
 **/.env
-.git
-.claude
+docker-compose.yml
+compose.yaml
+.dockerignore
+README.md
 docs
 k8s
-README.md
